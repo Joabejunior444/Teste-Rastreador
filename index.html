@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Vault Tracker - Mobile Edition</title>
+    
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;500;700;900&family=JetBrains+Mono:wght@400;700&display=swap');
+
+        :root {
+            --very-cold: #3b82f6; --cold: #00e1d9; --warm: #f5a623; --hot: #ff3b30;
+            --current-color: var(--very-cold); --pulse-speed: 2.5s;
+            --bg-dark: #090b14; --glass-bg: rgba(255, 255, 255, 0.03);
+            --glass-border: rgba(255, 255, 255, 0.08);
+            --text-main: #ffffff; --text-muted: #8b95a5;
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            background-color: var(--bg-dark);
+            background-image: radial-gradient(circle at 50% 0%, rgba(59, 130, 246, 0.15) 0%, transparent 80%);
+            color: var(--text-main); font-family: 'Inter', sans-serif;
+            /* Removemos o alinhamento de centro para o app ocupar tudo */
+            display: block; width: 100vw; height: 100vh; overflow: hidden;
+        }
+
+        /* === O SEGREDO DO MOBILE PERFEITO === */
+        .app-container {
+            width: 100%; 
+            height: 100%; /* Pega a tela toda do celular */
+            max-width: 500px; /* Previne que fique gigante num tablet */
+            margin: 0 auto;
+            position: relative; overflow: hidden;
+            background: transparent;
+        }
+
+        .screen {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            display: flex; flex-direction: column; 
+            padding: 20px 20px 30px 20px; /* Ajuste fino de respiro na tela */
+            transition: transform 0.4s cubic-bezier(0.25, 1, 0.5, 1), opacity 0.4s ease;
+        }
+        
+        #welcome-screen { transform: translateX(0); opacity: 1; pointer-events: all; justify-content: center; align-items: center; text-align: center; }
+        #welcome-screen.hidden { transform: translateX(-100%); opacity: 0; pointer-events: none; }
+
+        #tracking-screen { transform: translateX(100%); opacity: 0; pointer-events: none; }
+        #tracking-screen.active { transform: translateX(0); opacity: 1; pointer-events: all; }
+
+        /* Splash Screen */
+        .logo-container { position: relative; width: 120px; height: 120px; margin-bottom: 40px; display: flex; justify-content: center; align-items: center; }
+        .logo-bg { position: absolute; width: 100%; height: 100%; border-radius: 50%; background: rgba(59, 130, 246, 0.2); box-shadow: 0 0 40px rgba(59, 130, 246, 0.4); animation: breathe 3s infinite alternate ease-in-out; }
+        .logo-icon { z-index: 2; width: 60px; height: 60px; color: #fff; filter: drop-shadow(0 0 10px rgba(255,255,255,0.5)); }
+        @keyframes breathe { 0% { transform: scale(0.8); opacity: 0.5; } 100% { transform: scale(1.2); opacity: 1; } }
+
+        .app-title { font-size: 2.2rem; font-weight: 900; letter-spacing: 2px; margin-bottom: 10px; background: linear-gradient(135deg, #ffffff, #8b95a5); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+        .app-subtitle { font-size: 0.9rem; color: var(--text-muted); font-family: 'JetBrains Mono', monospace; text-transform: uppercase; letter-spacing: 2px; margin-bottom: 60px; }
+
+        .btn-start {
+            width: 100%; padding: 18px; background: linear-gradient(135deg, var(--very-cold), #2563eb);
+            color: #ffffff; border: none; border-radius: 16px; font-size: 1.1rem; font-weight: 700;
+            cursor: pointer; transition: all 0.3s ease; box-shadow: 0 10px 25px rgba(59, 130, 246, 0.4);
+            text-transform: uppercase; letter-spacing: 1px;
+        }
+
+        /* Abas e Header */
+        .tabs { display: flex; background: rgba(0,0,0,0.4); border-radius: 12px; padding: 4px; margin-bottom: 20px; margin-top: 10px; border: 1px solid var(--glass-border); }
+        .tab { flex: 1; padding: 10px; text-align: center; color: var(--text-muted); font-size: 0.8rem; font-weight: 700; cursor: pointer; border-radius: 8px; transition: all 0.3s; text-transform: uppercase; letter-spacing: 1px; }
+        .tab.active { background: var(--glass-border); color: #ffffff; box-shadow: 0 2px 10px rgba(0,0,0,0.2); }
+
+        .header { text-align: center; margin-bottom: 15px; }
+        .header h1 { font-size: 1.2rem; font-weight: 700; letter-spacing: 1px; color: var(--text-main); margin-bottom: 5px; transition: color 0.4s ease; }
+        .header p { font-size: 0.75rem; color: var(--text-muted); font-family: 'JetBrains Mono', monospace; }
+
+        /* Mapa e Radar com Alturas Adaptáveis */
+        .map-wrapper { flex: 1; width: 100%; border-radius: 20px; overflow: hidden; border: 1px solid var(--glass-border); display: none; box-shadow: 0 10px 30px rgba(0,0,0,0.3); margin-bottom: 20px; min-height: 200px; }
+        #map { width: 100%; height: 100%; background-color: #0b0f19; }
+
+        .radar-wrapper { position: relative; width: 260px; height: 260px; margin: 20px auto; display: flex; justify-content: center; align-items: center; }
+        .core { width: 80px; height: 80px; background: linear-gradient(135deg, rgba(255,255,255,0.1), transparent); background-color: var(--current-color); border-radius: 50%; z-index: 10; box-shadow: 0 0 30px var(--current-color), inset 0 2px 10px rgba(255,255,255,0.5); display: flex; justify-content: center; align-items: center; transition: all 0.4s ease; }
+        .core svg { width: 35px; height: 35px; fill: #ffffff; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.3)); }
+        
+        .ring { position: absolute; width: 80px; height: 80px; border-radius: 50%; border: 2px solid var(--current-color); opacity: 0; animation: emitWave var(--pulse-speed) ease-out infinite; transition: border-color 0.4s ease; }
+        .ring:nth-child(2) { animation-delay: 0.8s; } .ring:nth-child(3) { animation-delay: 1.6s; }
+
+        @keyframes emitWave { 0% { transform: scale(1); opacity: 0.8; border-width: 3px; } 100% { transform: scale(3.5); opacity: 0; border-width: 1px; } }
+
+        /* Info Card */
+        .info-card { background: var(--glass-bg); border: 1px solid var(--glass-border); border-radius: 20px; padding: 15px; text-align: center; margin-bottom: auto; }
+        .status-badge { display: inline-block; padding: 4px 12px; border-radius: 30px; font-size: 0.7rem; font-weight: 700; text-transform: uppercase; background-color: rgba(255, 255, 255, 0.1); color: var(--current-color); margin-bottom: 5px; transition: color 0.3s ease; }
+        .distance-value { font-size: 3rem; font-weight: 300; font-family: 'JetBrains Mono', monospace; line-height: 1; color: #ffffff; }
+
+        /* Controles Base */
+        .controls { background: rgba(0, 0, 0, 0.3); border-radius: 16px; padding: 20px; margin-top: 15px; }
+        .simulator-container label { display: flex; justify-content: space-between; font-size: 0.7rem; color: var(--text-muted); text-transform: uppercase; margin-bottom: 12px; }
+        input[type=range] { -webkit-appearance: none; width: 100%; background: transparent; margin-bottom: 20px; }
+        input[type=range]::-webkit-slider-runnable-track { width: 100%; height: 6px; background: rgba(255, 255, 255, 0.1); border-radius: 10px; }
+        input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; height: 20px; width: 20px; border-radius: 50%; background: #ffffff; margin-top: -7px; cursor: grab; }
+
+        .btn-action { width: 100%; padding: 15px; background: var(--current-color); color: #ffffff; border: none; border-radius: 12px; font-size: 0.9rem; font-weight: 700; cursor: pointer; transition: all 0.3s ease; display: flex; justify-content: center; align-items: center; gap: 8px; }
+        .btn-action.alarm-active { background: var(--hot); animation: pulse-danger 1.5s infinite alternate; }
+        @keyframes pulse-danger { 0% { box-shadow: 0 0 15px rgba(255, 59, 48, 0.5); } 100% { box-shadow: 0 0 35px rgba(255, 59, 48, 0.9); } }
+    </style>
+</head>
+<body>
+
+    <div class="app-container">
+        <div id="welcome-screen" class="screen">
+            <div class="logo-container">
+                <div class="logo-bg"></div>
+                <svg class="logo-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="12" cy="12" r="10"></circle><circle cx="12" cy="12" r="6"></circle><circle cx="12" cy="12" r="2"></circle>
+                    <path d="M12 2v2"></path><path d="M12 20v2"></path><path d="M2 12h2"></path><path d="M20 12h2"></path>
+                </svg>
+            </div>
+            <h1 class="app-title">VAULT</h1>
+            <p class="app-subtitle">Rastreamento Tático</p>
+            <button class="btn-start" onclick="enterApp()">INICIAR SISTEMA</button>
+        </div>
+
+        <div id="tracking-screen" class="screen">
+            <div class="tabs">
+                <div class="tab active" id="tab-radar" onclick="switchView('radar')">Radar Indoor</div>
+                <div class="tab" id="tab-map" onclick="switchView('map')">GPS Global</div>
+            </div>
+
+            <div class="header">
+                <h1 id="title-status">Buscando Sinal...</h1>
+                <p>ID: CHAVE-3D-ALPHA</p>
+            </div>
+
+            <div class="map-wrapper" id="map-view">
+                <div id="map"></div>
+            </div>
+
+            <div class="radar-wrapper" id="radar-view">
+                <div class="ring"></div><div class="ring"></div><div class="ring"></div>
+                <div class="core">
+                    <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M12.65 10C11.83 7.67 9.61 6 7 6C3.69 6 1 8.69 1 12C1 15.31 3.69 18 7 18C9.61 18 11.83 16.33 12.65 14H17V18H21V14H23V10H12.65ZM7 14C5.9 14 5 13.1 5 12C5 10.9 5.9 10 7 10C8.1 10 9 10.9 9 12C9 13.1 8.1 14 7 14Z"/></svg>
+                </div>
+            </div>
+
+            <div class="info-card" id="info-card">
+                <div class="status-badge" id="status-display">Congelando</div>
+                <div class="distance-value"><span id="distance-display">10.0</span><span style="font-size: 1rem; color: #8b95a5;">m</span></div>
+            </div>
+
+            <div class="controls">
+                <div class="simulator-container" id="simulator-container">
+                    <label><span>Simulador de Proximidade</span></label>
+                    <input type="range" id="rssi-slider" min="-100" max="-30" value="-90" oninput="updateRadar(this.value)">
+                </div>
+                
+                <button class="btn-action" id="alarm-btn" onclick="toggleAlarm()">
+                    <svg id="btn-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path><path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
+                    </svg>
+                    <span id="btn-text">TOCAR ALARME FÍSICO</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        function enterApp() {
+            document.getElementById('welcome-screen').classList.add('hidden');
+            document.getElementById('tracking-screen').classList.add('active');
+            document.getElementById('rssi-slider').value = -90;
+            updateRadar(-90);
+            if (!map) initMap();
+        }
+
+        let map; let marker;
+        const lat = -23.56168; const lng = -46.65598;
+
+        function initMap() {
+            map = L.map('map', { zoomControl: false }).setView([lat, lng], 16);
+            L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', { attribution: '&copy; OpenStreetMap' }).addTo(map);
+            const customIcon = L.divIcon({ className: 'custom-pin', html: `<div style="background: #3b82f6; width: 16px; height: 16px; border-radius: 50%; box-shadow: 0 0 15px #3b82f6; border: 2px solid white;"></div>`, iconSize: [16, 16], iconAnchor: [8, 8] });
+            marker = L.marker([lat, lng], {icon: customIcon}).addTo(map);
+        }
+
+        function switchView(view) {
+            const radarView = document.getElementById('radar-view'); 
+            const mapView = document.getElementById('map-view');
+            const infoCard = document.getElementById('info-card');
+            const simulator = document.getElementById('simulator-container');
+            const tabRadar = document.getElementById('tab-radar'); 
+            const tabMap = document.getElementById('tab-map');
+
+            if (view === 'map') {
+                radarView.style.display = 'none'; 
+                infoCard.style.display = 'none'; 
+                simulator.style.display = 'none'; 
+                mapView.style.display = 'block';
+                tabRadar.classList.remove('active'); 
+                tabMap.classList.add('active');
+                
+                setTimeout(() => map.invalidateSize(), 100);
+                document.getElementById('title-status').innerText = 'Localização Global';
+                document.getElementById('title-status').style.color = '#ffffff';
+            } else {
+                mapView.style.display = 'none'; 
+                radarView.style.display = 'flex';
+                infoCard.style.display = 'block'; 
+                simulator.style.display = 'block'; 
+                tabMap.classList.remove('active'); 
+                tabRadar.classList.add('active');
+                updateRadar(document.getElementById('rssi-slider').value);
+            }
+        }
+
+        function updateRadar(rssiValue) {
+            const isMapActive = document.getElementById('tab-map').classList.contains('active');
+            const rssi = parseInt(rssiValue);
+            let color = ''; let status = ''; let speed = ''; let title = '';
+
+            if (rssi < -85) { color = 'var(--very-cold)'; status = 'Congelando'; speed = '3s'; title = 'Procurando...'; } 
+            else if (rssi >= -85 && rssi < -70) { color = 'var(--cold)'; status = 'Frio'; speed = '2s'; title = 'Sinal Detectado'; } 
+            else if (rssi >= -70 && rssi < -50) { color = 'var(--warm)'; status = 'Quente'; speed = '1s'; title = 'Alvo Próximo'; } 
+            else { color = 'var(--hot)'; status = 'Fervendo'; speed = '0.5s'; title = 'ALVO ENCONTRADO'; }
+
+            let distance = Math.pow(10, ((-50 - rssi) / (10 * 2.5)));
+            if(distance < 0.1) distance = 0.0;
+            document.getElementById('distance-display').innerText = distance.toFixed(1);
+
+            document.documentElement.style.setProperty('--current-color', color);
+            document.documentElement.style.setProperty('--pulse-speed', speed);
+            document.getElementById('status-display').innerText = status;
+            
+            if (!isMapActive) {
+                document.getElementById('title-status').innerText = title;
+                document.getElementById('title-status').style.color = color;
+            }
+        }
+
+        let audioCtx; let oscillator; let gainNode; let isAlarmActive = false; let beepInterval;
+
+        function toggleAlarm() {
+            const btn = document.getElementById('alarm-btn');
+            const btnText = document.getElementById('btn-text');
+            const btnIcon = document.getElementById('btn-icon');
+
+            if (isAlarmActive) {
+                clearInterval(beepInterval);
+                if (gainNode) gainNode.gain.setValueAtTime(0, audioCtx.currentTime);
+                if (oscillator) { oscillator.stop(); oscillator.disconnect(); }
+                isAlarmActive = false;
+                
+                btn.classList.remove('alarm-active');
+                btnText.innerText = 'TOCAR ALARME FÍSICO';
+                btnIcon.innerHTML = '<path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path><path d="M13.73 21a2 2 0 0 1-3.46 0"></path>';
+            } else {
+                if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                
+                oscillator = audioCtx.createOscillator(); gainNode = audioCtx.createGain();
+                oscillator.type = 'square'; oscillator.frequency.value = 2800; 
+                oscillator.connect(gainNode); gainNode.connect(audioCtx.destination);
+                
+                gainNode.gain.value = 0; oscillator.start();
+                
+                let toggleSound = false;
+                beepInterval = setInterval(() => {
+                    toggleSound = !toggleSound;
+                    gainNode.gain.setValueAtTime(toggleSound ? 0.1 : 0, audioCtx.currentTime);
+                }, 200);
+
+                isAlarmActive = true;
+                btn.classList.add('alarm-active');
+                btnText.innerText = 'CANCELAR ALARME';
+                btnIcon.innerHTML = '<rect x="6" y="6" width="12" height="12" rx="2" ry="2"></rect>';
+            }
+        }
+    </script>
+</body>
+</html>
